@@ -20,7 +20,7 @@ fi
 # 2. Install dependencies
 echo "-> Installing Python dependencies..."
 "$VENV_DIR/bin/pip" install --quiet --upgrade pip
-"$VENV_DIR/bin/pip" install --quiet pyusb hidapi
+"$VENV_DIR/bin/pip" install --quiet pyusb
 "$VENV_DIR/bin/pip" install --quiet -e "$SCRIPT_DIR"
 
 # 3. Create ~/.local/bin/peripheralhub wrapper

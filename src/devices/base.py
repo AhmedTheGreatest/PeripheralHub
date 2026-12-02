@@ -24,7 +24,7 @@ class BasePeripheralAdapter(ABC):
         pass
 
     @abstractmethod
-    def poll(self) -> DeviceState:
+    def poll(self, force: bool = False) -> DeviceState:
         """Poll the device for battery percentage and connection status.
 
         Must return a valid DeviceState object without raising uncaught hardware exceptions.

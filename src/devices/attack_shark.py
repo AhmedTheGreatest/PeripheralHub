@@ -36,38 +36,50 @@ class AttackSharkAdapter(BasePeripheralAdapter):
         self._cached_battery: Optional[int] = None
         self._last_reading: Optional[float] = None
 
+    @staticmethod
+    def _dispose_dev(dev) -> None:
+        if dev is not None:
+            try:
+                usb.util.dispose_resources(dev)
+            except Exception:
+                pass
+
     def is_receiver_present(self) -> bool:
         """Check if Attack Shark wireless receiver or wired mouse is plugged in."""
         try:
-            dev = usb.core.find(idVendor=VID, idProduct=PID_WIRELESS)
-            if dev is not None:
-                return True
-            wired = usb.core.find(idVendor=VID, idProduct=PID_WIRED)
-            return wired is not None
+            for pid in (PID_WIRED, PID_WIRELESS):
+                dev = usb.core.find(idVendor=VID, idProduct=pid)
+                if dev is not None:
+                    self._dispose_dev(dev)
+                    return True
+            return False
         except Exception as e:
             logger.debug(f"Attack Shark presence check error: {e}")
             return False
 
-    def poll(self) -> DeviceState:
+    def poll(self, force: bool = False) -> DeviceState:
         """Query battery percentage from the 2.4 GHz receiver."""
+        dev = None
         try:
+            # Prefer wired mode if connected so charging is reported even when the dongle stays plugged in
+            wired = usb.core.find(idVendor=VID, idProduct=PID_WIRED)
+            if wired is not None:
+                self._dispose_dev(wired)
+                return DeviceState(
+                    device_id=self.device_id,
+                    name=self.name,
+                    model=self.model,
+                    device_type=self.device_type,
+                    receiver_connected=True,
+                    device_connected=True,
+                    battery_percentage=None,
+                    charging_status=ChargingStatus.CHARGING,
+                    last_reading_time=time.time(),
+                    error_message="Connected via USB cable (charging/wired)",
+                )
+
             dev = usb.core.find(idVendor=VID, idProduct=PID_WIRELESS)
             if dev is None:
-                # Check if connected via wired mode
-                wired = usb.core.find(idVendor=VID, idProduct=PID_WIRED)
-                if wired is not None:
-                    return DeviceState(
-                        device_id=self.device_id,
-                        name=self.name,
-                        model=self.model,
-                        device_type=self.device_type,
-                        receiver_connected=True,
-                        device_connected=True,
-                        battery_percentage=None,
-                        charging_status=ChargingStatus.CHARGING,
-                        last_reading_time=time.time(),
-                        error_message="Connected via USB cable (charging/wired)",
-                    )
                 return self.get_fallback_state(receiver_present=False)
 
             # Wireless receiver is present
@@ -80,7 +92,6 @@ class AttackSharkAdapter(BasePeripheralAdapter):
                 logger.debug(f"Kernel driver detach note on intf {INTERFACE_NUM}: {e}")
 
             battery = None
-            device_connected = False
 
             try:
                 usb.util.claim_interface(dev, INTERFACE_NUM)
@@ -92,7 +103,6 @@ class AttackSharkAdapter(BasePeripheralAdapter):
                             val = data[4]
                             if 0 <= val <= 100:
                                 battery = val
-                                device_connected = True
                                 self._cached_battery = battery
                                 self._last_reading = time.time()
                                 break
@@ -111,6 +121,8 @@ class AttackSharkAdapter(BasePeripheralAdapter):
                         dev.attach_kernel_driver(INTERFACE_NUM)
                     except Exception:
                         pass
+                self._dispose_dev(dev)
+                dev = None
 
             if battery is not None:
                 return DeviceState(
@@ -157,3 +169,5 @@ class AttackSharkAdapter(BasePeripheralAdapter):
         except Exception as e:
             logger.warning(f"Error polling Attack Shark X11: {e}")
             return self.get_fallback_state(receiver_present=True, error=str(e))
+        finally:
+            self._dispose_dev(dev)

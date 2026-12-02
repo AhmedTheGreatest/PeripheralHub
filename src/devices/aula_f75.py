@@ -51,11 +51,14 @@ class AulaF75Adapter(BasePeripheralAdapter):
         """Find the hidraw device path for the AULA keyboard.
 
         interface: 'INPUT0' for keyboard reports, 'INPUT1' for vendor composite.
-        Returns (path, is_wireless).
+        Returns (path, is_wireless), preferring wired mode when both are present.
         """
         sysfs_hidraw = Path("/sys/class/hidraw")
         if not sysfs_hidraw.exists():
             return None, False
+
+        wireless_match: Optional[str] = None
+        wired_match: Optional[str] = None
 
         for node in sorted(sysfs_hidraw.glob("hidraw*")):
             uevent_path = node / "device" / "uevent"
@@ -63,18 +66,23 @@ class AulaF75Adapter(BasePeripheralAdapter):
                 continue
             try:
                 uevent = uevent_path.read_text().upper()
-                if VID_WIRELESS in uevent and PID_WIRELESS in uevent and interface in uevent:
-                    dev_path = f"/dev/{node.name}"
-                    if os.path.exists(dev_path):
-                        return dev_path, True
-                elif VID_WIRED in uevent and PID_WIRED in uevent and interface in uevent:
-                    dev_path = f"/dev/{node.name}"
-                    if os.path.exists(dev_path):
-                        return dev_path, False
+                if interface not in uevent:
+                    continue
+                dev_path = f"/dev/{node.name}"
+                if not os.path.exists(dev_path):
+                    continue
+                if VID_WIRED in uevent and PID_WIRED in uevent:
+                    wired_match = dev_path
+                elif VID_WIRELESS in uevent and PID_WIRELESS in uevent and wireless_match is None:
+                    wireless_match = dev_path
             except Exception as e:
                 logger.debug(f"Error checking sysfs node {node}: {e}")
                 continue
 
+        if wired_match is not None:
+            return wired_match, False
+        if wireless_match is not None:
+            return wireless_match, True
         return None, False
 
     def is_receiver_present(self) -> bool:

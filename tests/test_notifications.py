@@ -53,3 +53,45 @@ def test_notification_deduplication():
     mouse.battery_percentage = 19
     manager.check_and_notify(mouse)
     assert manager.send_notification.call_count == 3
+
+
+def test_notification_preserves_state_across_sleep_and_charging():
+    manager = NotificationManager({"low_threshold": 25, "critical_threshold": 12})
+    manager.send_notification = MagicMock()
+
+    kb = DeviceState(
+        device_id="kb",
+        name="Keyboard",
+        model="K",
+        device_type=DeviceType.KEYBOARD,
+        receiver_connected=True,
+        device_connected=True,
+        battery_percentage=22,
+        charging_status=ChargingStatus.DISCHARGING,
+    )
+
+    # Triggers at custom threshold <= 25
+    manager.check_and_notify(kb)
+    assert manager.send_notification.call_count == 1
+
+    # Goes to sleep, then wakes back up at 22% -> must NOT re-notify
+    kb.device_connected = False
+    manager.check_and_notify(kb)
+    kb.device_connected = True
+    manager.check_and_notify(kb)
+    assert manager.send_notification.call_count == 1
+
+    # Plugged in to charge at 10% -> suppresses critical alert while charging
+    kb.battery_percentage = 10
+    kb.charging_status = ChargingStatus.CHARGING
+    manager.check_and_notify(kb)
+    assert manager.send_notification.call_count == 1
+
+    # Reaches 100% while charging -> fires Fully Charged once
+    kb.battery_percentage = 100
+    manager.check_and_notify(kb)
+    assert manager.send_notification.call_count == 2
+    assert "Fully Charged" in manager.send_notification.call_args.kwargs["title"]
+
+    manager.check_and_notify(kb)
+    assert manager.send_notification.call_count == 2

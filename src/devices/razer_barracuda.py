@@ -80,7 +80,7 @@ class RazerBarracudaAdapter(BasePeripheralAdapter):
             raise ValueError("Frame too long")
         return bytes([0x01, 0x80, len(frame)]) + frame.ljust(REPORT_SIZE - 3, b"\x00")
 
-    def poll(self) -> DeviceState:
+    def poll(self, force: bool = False) -> DeviceState:
         """Poll the Barracuda X dongle for link status, battery, and charging cable."""
         path = self._find_hidraw_path()
         if not path:
@@ -131,7 +131,6 @@ class RazerBarracudaAdapter(BasePeripheralAdapter):
 
             if link_status is not True:
                 # Disconnected or link status unconfirmed
-                now = time.time()
                 # Retain cached battery if read recently, but mark device disconnected
                 return DeviceState(
                     device_id=self.device_id,
@@ -147,8 +146,8 @@ class RazerBarracudaAdapter(BasePeripheralAdapter):
                 )
 
             # 2. Link is active! Query battery and charging cable
-            battery = self._cached_battery
-            charging = self._cached_charging
+            fresh_battery: Optional[int] = None
+            fresh_charging: ChargingStatus = ChargingStatus.UNKNOWN
             route_selected = False
 
             try:
@@ -177,13 +176,13 @@ class RazerBarracudaAdapter(BasePeripheralAdapter):
                                 if resp[i] == PARAM_BATTERY and (resp[i + 1] in (0x01, 0x02)) and resp[i + 2] == 0x01:
                                     val = resp[i + 3]
                                     if 0 <= val <= 100:
-                                        battery = val
+                                        fresh_battery = val
                                         self._cached_battery = val
                                         self._last_reading = time.time()
                                         break
                         except OSError:
                             break
-                    if battery is not None:
+                    if fresh_battery is not None:
                         break
 
                 # Query cable: Customer family 0x08, param 0x2A
@@ -201,14 +200,15 @@ class RazerBarracudaAdapter(BasePeripheralAdapter):
                                 if resp[i] == PARAM_CABLE and (resp[i + 1] in (0x01, 0x02)) and resp[i + 2] == 0x01:
                                     cable_val = resp[i + 3]
                                     if cable_val == 0x01:
-                                        charging = ChargingStatus.CHARGING
+                                        fresh_charging = ChargingStatus.CHARGING
                                     elif cable_val == 0x00:
-                                        charging = ChargingStatus.DISCHARGING
-                                    self._cached_charging = charging
+                                        fresh_charging = ChargingStatus.DISCHARGING
+                                    if fresh_charging != ChargingStatus.UNKNOWN:
+                                        self._cached_charging = fresh_charging
                                     break
                         except OSError:
                             break
-                    if charging != ChargingStatus.UNKNOWN:
+                    if fresh_charging != ChargingStatus.UNKNOWN:
                         break
 
             finally:
@@ -221,6 +221,9 @@ class RazerBarracudaAdapter(BasePeripheralAdapter):
                         time.sleep(0.02)
                     except Exception as e:
                         logger.warning(f"Failed to restore local route on Barracuda: {e}")
+
+            battery = fresh_battery if fresh_battery is not None else self._cached_battery
+            charging = fresh_charging if fresh_charging != ChargingStatus.UNKNOWN else self._cached_charging
 
             return DeviceState(
                 device_id=self.device_id,

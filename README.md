@@ -21,13 +21,13 @@ Provides real-time battery percentages, charging indicators, and low-battery ale
 
 ## Features
 
-- **Lightweight & Fast**: CLI queries read from a local JSON cache (`~/.cache/peripheralhub/state.json`) in `< 1ms` with near-zero CPU and memory usage.
-- **Polybar Integration**: Ready-to-use single-line status formatted with Catppuccin Mocha colors and Nerd Font icons.
+- **Lightweight & Fast**: CLI queries read from a local JSON cache (`~/.cache/peripheralhub/state.json`) without touching USB/hidraw hardware.
+- **Polybar & Waybar Integration**: Ready-to-use single-line status formatted with Catppuccin Mocha colors and Nerd Font icons (or `--format waybar` JSON).
 - **Intelligent Low-Battery Desktop Notifications**:
-  - Low battery alert when dropping below `20%`.
-  - Critical warning when dropping below `10%`.
-  - Fully charged alert upon reaching `100%`.
-  - Deduplicated state machine to prevent notification spamming.
+  - Low battery alert at `20%` or below (`low_threshold`, configurable).
+  - Critical warning at `10%` or below (`critical_threshold`, configurable).
+  - Fully charged alert upon reaching `100%` while charging.
+  - Deduplicated state machine across sleep/wake cycles to prevent notification spamming.
 - **Independent Hardware Adapters**: Each device is isolated in its own backend module (`src/devices/`).
 - **Non-Root Operation**: Uses narrowly scoped udev rules (`/etc/udev/rules.d/99-peripheralhub.rules`) so users never need `sudo` or root privileges to monitor peripherals.
 - **Zero Input Interference**: Does not interfere with standard mouse movement, keyboard typing, or headset audio.
@@ -76,7 +76,7 @@ cd ~/Dev/PeripheralBattery
 
 The script will:
 1. Create a Python virtual environment at `~/.local/share/peripheralhub-venv`.
-2. Install Python dependencies (`pyusb`, `hidapi`).
+2. Install Python dependencies (`pyusb`).
 3. Set up the `~/.local/bin/peripheralhub` executable in your `$PATH`.
 4. Install and reload the udev rules to enable non-root hardware access.
 5. Enable and start the background systemd service (`systemctl --user enable --now peripheralhub.service`).
@@ -100,7 +100,7 @@ Or copy the snippet directly:
 type = custom/script
 exec = ~/.local/bin/peripheralhub status
 interval = 5
-click-left = ~/.local/bin/peripheralhub details
+click-left = ~/.local/bin/peripheralhub details --notify
 click-right = ~/.local/bin/peripheralhub poll-once
 format = <label>
 label = %output%
@@ -136,11 +136,12 @@ Output:
 %{F#a6e3a1}󰍽 89%%{F-} | %{F#a6e3a1}󰌌 100%%{F-} | %{F#9399b2}󰋋 off%{F-}
 ```
 
-### Plain Text Output (No Colors)
+### Plain Text / Waybar Output
 ```bash
 peripheralhub status --plain
+peripheralhub status --format waybar
 ```
-Output:
+Plain output:
 ```text
 󰍽 89% | 󰌌 100% | 󰋋 off
 ```
@@ -203,6 +204,17 @@ Custom configuration is located at `~/.config/peripheralhub/config.json`:
 ```json
 {
   "poll_interval": 30,
+  "keyboard_query_interval": 600,
+  "keyboard_idle_threshold": 45,
+  "keyboard_sleep_threshold": 90,
+  "low_threshold": 20,
+  "critical_threshold": 10,
+  "notify_on_low": true,
+  "notify_on_critical": true,
+  "notify_on_full": true,
+  "hide_missing_dongles": false,
+  "max_cache_age": 300,
+  "devices": ["attack_shark_x11", "aula_f75", "razer_barracuda_x"],
   "separator": " | ",
   "use_colors": true,
   "colors": {
